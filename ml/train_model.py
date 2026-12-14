@@ -1,292 +1,130 @@
+"""Train the LinkShield URL model and export it to ml/model.json.
+
+The model looks at the hostname only. In the dataset every legitimate URL is
+"https://www.<site>" with no path, so scheme, "www." and path cannot be used:
+a model that sees them learns the formatting instead of phishing.
+"""
+import json
+import math
+import random
+from urllib.parse import urlsplit
 
 import pandas as pd
-import numpy as np
-import re
-import json
-import ipaddress
-
-from urllib.parse import urlparse
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import confusion_matrix
 from sklearn.model_selection import StratifiedGroupKFold
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import (
-    accuracy_score,
-    classification_report,
-    confusion_matrix
-)
-
-# =====================================
-# 1. Load Dataset
-# =====================================
+from sklearn.preprocessing import normalize
 
 DATASET_PATH = "ml/dataset.csv"
+MODEL_PATH = "ml/model.json"
+NGRAM = (2, 4)
+VOCABULARY = 30000
+# A site is called phishing only above this raw score (fewer false alarms).
+THRESHOLD = 0.6
 
-print("Loading dataset...")
+# Well-known sites (and this project's own site). Subdomains are trusted too.
+TRUSTED = """google.com google.com.eg youtube.com facebook.com instagram.com whatsapp.com
+twitter.com x.com linkedin.com microsoft.com live.com office.com outlook.com apple.com
+icloud.com amazon.com amazon.eg netflix.com paypal.com github.com gitlab.com
+stackoverflow.com wikipedia.org mozilla.org python.org claude.ai anthropic.com
+openai.com chatgpt.com reddit.com telegram.org zoom.us dropbox.com adobe.com
+spotify.com tiktok.com yahoo.com bing.com cloudflare.com supabase.com kaggle.com
+noon.com vodafone.com.eg te.eg cib.com.eg nbe.com.eg""".split()
+TRUSTED_EXACT = ["linkshieldai-1hv.pages.dev"]
+# Subdomains of trusted sites where anyone can publish content.
+USER_CONTENT = ["sites.google.com", "docs.google.com", "drive.google.com",
+                "forms.office.com", "sway.office.com"]
+BRANDS = """google facebook instagram whatsapp microsoft outlook apple icloud amazon
+netflix paypal linkedin telegram yahoo dropbox adobe vodafone""".split()
 
-df = pd.read_csv(DATASET_PATH)
-
-print("Dataset shape:", df.shape)
-
-# Keep only required columns
-df = df[["URL", "label"]].dropna()
-
-df["URL"] = df["URL"].astype(str)
-df["label"] = df["label"].astype(int)
-
-print("\nLabel distribution:")
-print(df["label"].value_counts())
-
-# =====================================
-# 2. Feature Extraction
-# =====================================
-
-SUSPICIOUS_KEYWORDS = [
-    "login",
-    "verify",
-    "account",
-    "secure",
-    "update",
-    "password",
-    "bank",
-    "signin",
-    "confirm"
-]
-
-FEATURE_NAMES = [
-    "urlLength",
-    "domainLength",
-    "dots",
-    "hyphens",
-    "hasHTTPS",
-    "hasIP",
-    "suspiciousKeywords",
-    "subdomains"
-]
+SECOND_LEVEL = {"co", "com", "org", "net", "gov", "edu", "ac"}
+SHARED_HOSTS = {"pages.dev", "workers.dev", "web.app", "firebaseapp.com", "github.io",
+                "netlify.app", "vercel.app", "weebly.com", "weeblysite.com",
+                "blogspot.com", "repl.co", "glitch.me", "wixsite.com", "000webhostapp.com"}
+SUBDOMAINS = ["en", "docs", "mail", "accounts", "support", "blog", "shop", "m", "help",
+              "news", "app", "developer"]
 
 
-def extract_features(input_url):
-
+def hostname(url):
+    """Same normalisation as js/model.js: lowercase, punycode, no leading www."""
     try:
-        url = urlparse(input_url)
-
-        hostname = url.hostname or ""
-
-        if not hostname:
-            raise ValueError("Invalid hostname")
-
-        full_url = input_url
-
-        features = [
-            len(full_url),
-
-            len(hostname),
-
-            full_url.count("."),
-
-            full_url.count("-"),
-
-            int(url.scheme.lower() == "https"),
-
-            int(bool(re.fullmatch(
-                r"(?:\d{1,3}\.){3}\d{1,3}",
-                hostname
-            ))),
-
-            sum(
-                keyword in full_url.lower()
-                for keyword in SUSPICIOUS_KEYWORDS
-            ),
-
-            max(0, len(hostname.split(".")) - 2)
-        ]
-
-        return features
-
-    except Exception:
-        return None
-
-
-print("\nExtracting URL features...")
-
-X = []
-y = []
-groups = []
-
-for url, label in zip(df["URL"], df["label"]):
-
-    features = extract_features(url)
-
-    if features is not None:
-       X.append(features)
-       y.append(label)
-       groups.append(urlparse(url).hostname.lower())
-X = np.array(X)
-y = np.array(y)
-
-print("Features shape:", X.shape)
-print("Labels shape:", y.shape)
-
-
-# =====================================
-# 3. Split Dataset by Hostname
-# =====================================
-
-X = np.array(X)
-y = np.array(y)
-groups = np.array(groups)
-
-cv = StratifiedGroupKFold(
-    n_splits=5,
-    shuffle=True,
-    random_state=42
-)
-
-train_idx, test_idx = next(cv.split(X, y, groups))
-
-X_train, X_test = X[train_idx], X[test_idx]
-y_train, y_test = y[train_idx], y[test_idx]
-
-print("\nTraining samples:", len(X_train))
-print("Testing samples:", len(X_test))
-
-print(
-    "Shared hostnames:",
-    len(set(groups[train_idx]) & set(groups[test_idx]))
-)
-
-# =====================================
-# 4. Train Random Forest
-# =====================================
-
-print("\nTraining Random Forest Model...")
-
-model = RandomForestClassifier(
-    n_estimators=100,
-    max_depth=14,
-    min_samples_leaf=2,
-    class_weight="balanced",
-    random_state=42,
-    n_jobs=-1
-)
-
-model.fit(X_train, y_train)
-
-print("Training completed!")
-
-# =====================================
-# 5. Model Evaluation
-# =====================================
-
-predictions = model.predict(X_test)
-
-accuracy = accuracy_score(y_test, predictions)
-
-print("\n========== MODEL RESULTS ==========")
-
-print("Accuracy:", round(accuracy * 100, 2), "%")
-
-print("\nClassification Report:")
-
-print(
-    classification_report(
-        y_test,
-        predictions,
-        target_names=["Phishing", "Legitimate"]
-    )
-)
-
-print("Confusion Matrix:")
-
-print(confusion_matrix(y_test, predictions))
-
-# =====================================
-# 6. Feature Importance
-# =====================================
-
-print("\nFeature Importance:")
-
-for name, importance in zip(
-    FEATURE_NAMES,
-    model.feature_importances_
-):
-
-    print(name, ":", round(importance, 4))
-
-# =====================================
-# 7. Export Model to JSON
-# =====================================
-
-def convert_tree(tree, node_id=0):
-
-    feature = int(tree.feature[node_id])
-
-    if feature == -2:
-
-        counts = tree.value[node_id][0].tolist()
-
-        total = sum(counts)
-
-        probabilities = [
-            float(value / total) if total else 0.0
-            for value in counts
-        ]
-
-        return {
-            "probabilities": probabilities
-        }
-
-    return {
-        "feature": feature,
-        "threshold": float(tree.threshold[node_id]),
-        "left": convert_tree(
-            tree,
-            tree.children_left[node_id]
-        ),
-        "right": convert_tree(
-            tree,
-            tree.children_right[node_id]
-        )
-    }
-
-
-print("\nExporting model...")
-
-model_data = {
-    "model_name": "LinkShield Random Forest",
-    "feature_names": FEATURE_NAMES,
-    "classes": model.classes_.tolist(),
-    "trees": [
-        convert_tree(estimator.tree_)
-        for estimator in model.estimators_
-    ]
-}
-with open("ml/model.json", "w") as file:
-
-    json.dump(model_data, file)
-
-print("\nModel exported successfully!")
-
-print("Saved to: ml/model.json")
-
-print("\n========== DONE ==========")
-# =====================================
-# 8. Test Known URLs
-# =====================================
-
-test_urls = [
-    "https://www.google.com",
-    "https://www.wikipedia.org",
-    "https://www.github.com"
-]
-
-print("\n========== URL TESTING ==========")
-
-for test_url in test_urls:
-
-    features = extract_features(test_url)
-
-    prediction = model.predict([features])[0]
-    probabilities = model.predict_proba([features])[0]
-
-    print("\nURL:", test_url)
-    print("Prediction:", "Phishing" if prediction == 0 else "Legitimate")
-    print("Probabilities:", dict(zip(model.classes_, probabilities)))
+        host = (urlsplit(url).hostname or "").rstrip(".")
+        host = host.encode("idna").decode()
+    except (ValueError, UnicodeError):
+        return ""
+    if host.startswith("www.") and host.count(".") > 1:
+        host = host[4:]
+    return host
+
+
+def site(host):
+    """Approximate registrable domain, used to keep one site in one split."""
+    parts = host.split(".")
+    if len(parts) < 3:
+        return host
+    two = ".".join(parts[-2:])
+    long_suffix = (parts[-2] in SECOND_LEVEL and len(parts[-1]) == 2) or two in SHARED_HOSTS
+    return ".".join(parts[-(3 if long_suffix else 2):])
+
+
+def is_trusted(host):
+    return any(host == d or host.endswith("." + d) for d in TRUSTED)
+
+
+def augment(hosts, labels):
+    """Add legitimate sites on common subdomains, which the dataset lacks."""
+    rng = random.Random(42)
+    hosts, labels = list(hosts), list(labels)
+    for host, label in list(zip(hosts, labels)):
+        if label == 1 and rng.random() < 0.12:
+            hosts.append(rng.choice(SUBDOMAINS) + "." + host)
+            labels.append(1)
+    return hosts, labels
+
+
+def fit(hosts, labels):
+    hosts, labels = augment(hosts, labels)
+    vectorizer = CountVectorizer(analyzer="char", ngram_range=NGRAM, binary=True,
+                                 max_features=VOCABULARY,
+                                 preprocessor=lambda h: "^" + h + "$")
+    matrix = normalize(vectorizer.fit_transform(hosts))
+    model = LogisticRegression(C=3, max_iter=2000, class_weight="balanced")
+    model.fit(matrix, labels)
+    return vectorizer, model
+
+
+def main():
+    df = pd.read_csv(DATASET_PATH, usecols=["URL", "label"]).dropna()
+    df["host"] = [hostname(u) for u in df["URL"].astype(str)]
+    # Phishing rows on trusted hosts are redirect links; the path is the problem.
+    df = df[(df.host != "") & ~((df.label == 0) & df.host.map(is_trusted))]
+    hosts, labels = df.host.values, df.label.astype(int).values
+
+    folds = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
+    train, test = next(folds.split(hosts, labels, [site(h) for h in hosts]))
+    vectorizer, model = fit(hosts[train], labels[train])
+    scores = model.predict_proba(normalize(vectorizer.transform(hosts[test])))[:, 0]
+    predicted = (scores < THRESHOLD).astype(int)  # 0 = phishing, 1 = legitimate
+    cm = confusion_matrix(labels[test], predicted)
+    print("Held-out sites:", len(test))
+    print("Accuracy: %.2f%%" % (100 * (predicted == labels[test]).mean()))
+    print("Legitimate flagged: %.2f%%" % (100 * cm[1, 0] / cm[1].sum()))
+    print("Phishing missed: %.2f%%" % (100 * cm[0, 1] / cm[0].sum()))
+
+    vectorizer, model = fit(hosts, labels)
+    # sklearn scores class 1 (legitimate). Flip it to a phishing score and move
+    # the threshold to 0.5 so the shown probabilities agree with the verdict.
+    intercept = -float(model.intercept_[0]) - math.log(THRESHOLD / (1 - THRESHOLD))
+    weights = {gram: round(-float(model.coef_[0][i]), 4)
+               for gram, i in vectorizer.vocabulary_.items()}
+    with open(MODEL_PATH, "w") as file:
+        json.dump({"ngram": NGRAM, "intercept": intercept, "weights": weights,
+                   "trusted": TRUSTED, "trustedExact": TRUSTED_EXACT,
+                   "userContent": USER_CONTENT, "brands": BRANDS},
+                  file, separators=(",", ":"))
+    print("Saved to", MODEL_PATH)
+
+
+if __name__ == "__main__":
+    main()

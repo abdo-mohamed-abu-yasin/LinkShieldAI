@@ -36,7 +36,7 @@ async function displayHistory() {
       const title = document.createElement("h3"); title.textContent = scan.prediction;
       const url = document.createElement("p"); url.textContent = scan.url;
       const risk = document.createElement("p"); risk.textContent = "Risk Level: " + scan.risk;
-      const confidence = document.createElement("p"); confidence.textContent = "Confidence: " + Number(scan.confidence).toFixed(2) + "%";
+      const confidence = document.createElement("p"); if (Number(scan.confidence) < 100) confidence.textContent = "Confidence: " + Number(scan.confidence).toFixed(2) + "%";
       const date = document.createElement("p"); date.textContent = scan.date;
       const del = document.createElement("button"); del.type = "button"; del.textContent = "Delete";
       del.addEventListener("click", async () => { const { error } = await LSAuth.client.from("scan_history").delete().eq("id", scan.id); if (error) alert("Could not delete this scan."); else displayHistory(); });

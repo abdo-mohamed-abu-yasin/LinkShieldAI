@@ -155,11 +155,14 @@ function displayResult(result) {
         "This is an automated prediction, not a guarantee of website safety."
     );
 
+    // Percentages are shown only when the model produced them.
+    const scores = result.source === "model" ? [confidence, probabilities] : [];
+
     card.append(
         top,
         risk,
-        confidence,
-        probabilities,
+        createElement("p", "result-warning", result.reason),
+        ...scores,
         scannedURL,
         warning
     );
@@ -177,17 +180,11 @@ scannerForm.addEventListener("submit", async function (event) {
     resultContainer.replaceChildren();
 
     // Validate URL
-    let parsedURL;
-
     try {
-        parsedURL = new URL(url);
-
-        if (!["http:", "https:"].includes(parsedURL.protocol)) {
-            throw new Error("Invalid protocol");
-        }
+        LinkShieldModel.parseURL(url);
     } catch (error) {
         errorMessage.textContent =
-            "Please enter a valid HTTP or HTTPS URL.";
+            "Please enter a valid web address.";
         return;
     }
 
@@ -199,16 +196,17 @@ scannerForm.addEventListener("submit", async function (event) {
     }
 
     try {
-        // Use the original URL to keep features consistent with training
         const result = LinkShieldModel.predict(url);
 
-console.log("AI Prediction:", result);
+        // Show the result first, so a failed save never hides it.
+        displayResult(result);
 
-// Save scan to the signed-in user
-await saveScan(result);
-
-// Display result only after the scan has been saved
-displayResult(result);
+        try {
+            await saveScan(result);
+        } catch (error) {
+            console.error(error);
+            errorMessage.textContent = "The result could not be saved to your history.";
+        }
     } catch (error) {
         errorMessage.textContent =
             error.message || "An error occurred during URL analysis.";
@@ -307,7 +305,7 @@ function openDetails(type) {
             createElement(
                 "p",
                 "detail-note",
-                "These eight features are extracted from the scanned URL and used by the machine learning model."
+                "These values describe the address. The verdict comes from the site name, the trusted list and the safety rules."
             )
         );
     }
@@ -338,7 +336,7 @@ function openDetails(type) {
             ),
             addDetailRow(
                 "Model Type",
-                "Random Forest"
+                "Logistic Regression (site name)"
             )
         );
 
@@ -346,7 +344,7 @@ function openDetails(type) {
             createElement(
                 "p",
                 "detail-note",
-                "The Random Forest model combines predictions from multiple decision trees to classify the URL."
+                result.reason
             )
         );
     }
@@ -419,7 +417,7 @@ function openDetails(type) {
             createElement(
                 "p",
                 "detail-note",
-                "Risk classification is based on the Random Forest prediction. Individual indicators do not independently prove that a website is malicious."
+                result.reason
             )
         );
     }

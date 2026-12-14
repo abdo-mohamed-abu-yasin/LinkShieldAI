@@ -1,0 +1,10 @@
+.auth-page{min-height:100vh;background:radial-gradient(circle at 15% 10%,rgba(34,197,94,.12),transparent 32%),#07111f;color:#eaf1fb;font-family:Arial,sans-serif}
+.auth-shell{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 18px}
+.auth-card{width:min(100%,440px);padding:38px;background:#101d2d;border:1px solid rgba(148,163,184,.2);border-radius:22px;box-shadow:0 24px 70px rgba(0,0,0,.3)}
+.auth-brand{display:inline-block;font-size:25px;font-weight:800;color:#fff;text-decoration:none;margin-bottom:30px}.auth-brand span{color:#35d39a}
+.auth-kicker{font-size:11px;letter-spacing:2px;color:#35d39a;font-weight:700}.auth-card h1{font-size:30px;margin:12px 0}.auth-intro{color:#9eafc4;line-height:1.6;margin-bottom:26px}
+.auth-card label{display:block;font-size:13px;font-weight:700;margin:17px 0 8px}.auth-card input{box-sizing:border-box;width:100%;padding:14px 15px;border-radius:10px;border:1px solid #34465d;background:#0b1625;color:#fff;font-size:15px;outline:none}.auth-card input:focus{border-color:#35d39a;box-shadow:0 0 0 3px rgba(53,211,154,.12)}
+.auth-submit{display:block;width:100%;border:0;border-radius:10px;background:#20b981;color:#04140e;font-size:15px;font-weight:800;padding:14px;margin-top:24px;text-align:center;text-decoration:none;cursor:pointer}.auth-submit:disabled{opacity:.65;cursor:wait}
+.auth-message{min-height:20px;font-size:13px;line-height:1.5}.auth-message.error{color:#ff8585}.auth-message.success{color:#55dca8}.auth-switch{text-align:center;color:#9eafc4;font-size:13px}.auth-switch button{background:none;border:0;color:#55dca8;font-weight:700;cursor:pointer}.auth-home{display:block;text-align:center;color:#9eafc4;text-decoration:none;font-size:13px;margin-top:25px}.auth-footnote{color:#71839a;font-size:12px;margin-top:20px;text-align:center}
+.auth-nav-actions{display:flex;align-items:center;gap:12px}.auth-user-label{color:#aab9ca;font-size:12px;max-width:150px;overflow:hidden;text-overflow:ellipsis}.auth-logout{border:0;cursor:pointer}.auth-logout:disabled{opacity:.6}
+@media(max-width:700px){.auth-card{padding:28px 22px}.auth-user-label{display:none}}

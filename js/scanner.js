@@ -204,10 +204,10 @@ scannerForm.addEventListener("submit", async function (event) {
 
 console.log("AI Prediction:", result);
 
-// Save scan to history
-saveScan(result);
+// Save scan to the signed-in user
+await saveScan(result);
 
-// Display result
+// Display result only after the scan has been saved
 displayResult(result);
     } catch (error) {
         errorMessage.textContent =
